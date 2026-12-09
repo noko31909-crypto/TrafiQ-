@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrafiQ: умный светофор</title>
+<meta name="claude:search" content="Сайт научного проекта об адаптивном светофоре на основе обучения с подкреплением (Q-learning). Фото перекрёстка с дрона, измеренные потоки, графики результатов, таблицы и живая симуляция двух перекрёстков: фиксированный цикл против RL-агента. Похож на научный постер или страницу исследования.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a school research project shown to judges and visitors
+   IDEA the printed stand turned into a web page: navy title band, white panels, one blue for results
+   PICTURE the marked drone photo of the intersection, then the live two-intersection simulation
+   COLOUR white ground, navy #142a5c bands, result blue #1f5fbf, CI orange #c2410c; night navy
+   TYPE Golos Text for headings and text (Cyrillic)
+   LAYOUT laptop: title + key figures left, photo right; phone: title, photo, figures */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1428);--ink:light-dark(#0f1f3d,#e8eef8);--mute:light-dark(#4b5563,#a9b6cc);--navy:#142a5c;--blue:light-dark(#1f5fbf,#6ea1ff);--panel:light-dark(#eef3fa,#13203d);--line:light-dark(#d5deeb,#26365c);--card:light-dark(#ffffff,#101b35)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Golos Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;letter-spacing:-.02em;text-wrap:balance;margin:0}
+p{margin:0 0 .8em}img{max-width:100%;height:auto;display:block}
+.band{padding-block:clamp(28px,4vw,64px);padding-inline:max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff}
+nav .wrap{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:12px max(5vw,16px)}
+nav b{font-size:20px;margin-right:auto}
+nav a{color:#cfdcf5;text-decoration:none;font-size:15px;padding:8px 2px}
+nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
+@media(max-width:700px){nav .links{display:flex;gap:4px 14px;overflow-x:auto;width:100%}nav a{flex:none}}
+</style>
+<nav><div class="wrap"><b>TrafiQ</b><div class="links"><a href="#idea">Идея</a><a href="#method">Метод</a><a href="#drone">Съёмка</a><a href="#results">Результаты</a><a href="#sim">Симуляция</a><a href="#outcome">Выводы</a></div></div></nav>
+
+<style>
+.hero{background:var(--navy);color:#fff}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,44px);align-items:center}
+.hero h1{font-size:clamp(32px,4.2vw,52px);font-weight:800}
+.hero .sub{color:#cfdcf5;font-size:clamp(17px,1.6vw,20px);margin:16px 0 22px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpi{background:#1d3772;border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:clamp(26px,3vw,36px);line-height:1;white-space:nowrap}
+.kpi span{display:block;font-size:14px;color:#cfdcf5;margin-top:6px;line-height:1.3}
+.kpi.hot{background:#1f5fbf}
+.hero figure{margin:0}.hero figure img{border-radius:14px;width:100%}
+.hero figcaption{font-size:14px;color:#cfdcf5;margin-top:8px}
+@media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.hero figure{order:2}.kpis{order:3}}
+</style>
+<header class="hero band"><div class="wrap">
+  <div>
+    <h1>Адаптивный светофор на основе обучения с подкреплением</h1>
+    <p class="sub">Программа сама учится переключать светофор. В компьютерной модели загруженного городского перекрёстка очередь стала меньше на 49-77% по сравнению с фиксированным циклом.</p>
+    <div class="kpis">
+      <div class="kpi hot"><b>-77%</b><span>средняя очередь в микросимуляции, 10 прогонов</span></div>
+      <div class="kpi hot"><b>-37%</b><span>задержка на машину: 14,2 → 9,0 с</span></div>
+      <div class="kpi"><b>6 160</b><span>машин в час на перекрёстке, измерено с дрона</span></div>
+      <div class="kpi"><b>132 с</b><span>реальный цикл светофора (оценка была 70 с)</span></div>
+    </div>
+  </div>
+  <figure><img src="drone_mark.jpg" alt="Перекрёсток сверху: синие стрелки - въезды N, S, E, W с потоками, жёлтый пунктир - стоп-линии" width="2400" height="979"><figcaption>Перекрёсток с дрона. Стрелки - въезды с измеренным потоком, жёлтый пунктир - стоп-линии, где считали машины.</figcaption></figure>
+</div></header>
+
+<style>
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.5vw,32px)}
+.cols h2{font-size:clamp(24px,2.4vw,32px);margin-bottom:12px}
+.cols ol,.cols ul{padding-left:22px;margin:0}.cols li{margin-bottom:8px}
+.big{font-size:clamp(40px,5vw,60px);font-weight:800;color:var(--blue);line-height:1;margin:6px 0 10px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="idea" class="band"><div class="wrap cols">
+  <div>
+    <h2>Проблема</h2>
+    <p>Светофоры работают по фиксированным планам: зелёный горит по таймеру, даже если направление пустое. В часы пик это создаёт заторы.</p>
+    <p>Пилота адаптивных светофоров в городе нет. В научных работах RL-контроллеры сокращают задержки на 10-37% [1-4], а система SURTRAC в Питтсбурге сократила время в пути на 26% и ожидание на 41% [5].</p>
+  </div>
+  <div>
+    <h2>Цель и задачи</h2>
+    <p>Оценить, способен ли RL-контроллер снизить среднюю длину очереди на реальном перекрёстке по сравнению с фиксированным циклом в компьютерной симуляции.</p>
+    <ol><li>Изучить подходы к адаптивному управлению на основе RL.</li><li>Построить симуляцию и воспроизвести фиксированный цикл.</li><li>Обучить Q-learning агента и сравнить с фиксированным циклом.</li><li>Измерить реальные потоки и цикл по видео с дрона.</li></ol>
+  </div>
+  <div>
+    <h2>Что это даёт городу</h2>
+    <div class="big">≈ 3 часа</div>
+    <p>меньше суммарного ожидания водителей за каждый час пик на одном перекрёстке.</p>
+    <p style="color:var(--mute);font-size:15px">Расчёт: задержка падает на 5,2 с у каждой из 2 073 машин в час (микросимуляция, оценочные потоки).</p>
+  </div>
+</div></section>
+
+<style>
+.alt{background:var(--panel)}
+.sec-h{font-size:clamp(28px,3vw,40px);margin-bottom:8px}
+.lead{max-width:70ch;color:var(--mute);margin-bottom:24px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:24px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.step b{display:block;color:var(--blue);font-size:22px}
+.step.now{border:2px dashed var(--blue)}
+.loop{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px}
+.node{background:var(--card);border:2px solid var(--navy);border-radius:12px;padding:12px;text-align:center}
+.node b{display:block;font-size:19px}
+.arr{font-size:28px;font-weight:800;color:var(--blue)}
+.reward{text-align:center;color:var(--mute);margin-bottom:22px}
+pre{overflow-x:auto;background:#0f1f3d;color:#e6edf7;border-radius:12px;padding:14px 16px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0}
+pre i{color:#8fb3ff;font-style:normal}
+@media(max-width:700px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.loop{grid-template-columns:minmax(0,1fr)}.arr{transform:rotate(90deg);justify-self:center}}
+</style>
+<section id="method" class="band alt"><div class="wrap">
+  <h2 class="sec-h">Метод: агент учится на 400 часах пика</h2>
+  <p class="lead">Каждую секунду агент смотрит на очереди и решает: оставить зелёный или переключить фазу. Награда - минус число стоящих машин, поэтому агент учится держать очереди короткими.</p>
+  <div class="steps">
+    <div class="step"><b>1</b>Обзор литературы: 5 работ по RL-светофорам</div>
+    <div class="step"><b>2</b>Оценка потоков по суточному профилю</div>
+    <div class="step"><b>3</b>Модель очередей на Python</div>
+    <div class="step"><b>4</b>Обучение Q-learning агента, 400 эпизодов</div>
+    <div class="step"><b>5</b>Съёмка с дрона и подсчёт машин</div>
+    <div class="step now"><b>6</b>Модель в SUMO на реальных данных (в работе)</div>
+  </div>
+  <div class="loop">
+    <div class="node"><b>Состояние</b>очереди N, S, E, W + фаза + время в фазе</div><span class="arr" aria-hidden="true">→</span>
+    <div class="node"><b>Q-learning агент</b>α = 0,15, γ = 0,95, ε: 1,0 → 0,02</div><span class="arr" aria-hidden="true">→</span>
+    <div class="node"><b>Действие</b>оставить фазу или переключить (зелёный ≥ 10 с)</div>
+  </div>
+  <p class="reward">Награда r = -(Q<sub>N</sub> + Q<sub>S</sub> + Q<sub>E</sub> + Q<sub>W</sub>). Машины прибывают по закону Пуассона, на зелёном уезжают с потоком 1 800 авт/ч на полосу.</p>
+  <pre><i>для</i> эпизода = 1 … 400:                      <i># 1 эпизод = 1 час пик</i>
+  <i>для</i> t = 1 … 3600 с:
+    s ← (Q_N, Q_S, Q_E, Q_W, фаза, τ)
+    a ← случайно с вероятностью ε, иначе argmax Q(s, ·)   <i># τ ≥ 10 с</i>
+    шаг симуляции → r = -ΣQ_i, новое состояние s′
+    Q(s,a) ← Q(s,a) + 0,15·[r + 0,95·max Q(s′,·) - Q(s,a)]
+  ε ← ε · затухание                           <i># 1,0 → 0,02</i></pre>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.5vw,32px);align-items:start}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:var(--navy);color:#fff;font-weight:600}
+td:first-child,th:first-child{text-align:left;white-space:normal}
+.cap{font-size:15px;color:var(--mute);margin-top:8px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.tile b{display:block;font-size:28px;line-height:1;color:var(--blue);white-space:nowrap}
+.tile span{display:block;font-size:14px;color:var(--mute);margin-top:6px}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:14px}th,td{padding:7px 6px}}
+</style>
+<section id="drone" class="band"><div class="wrap">
+  <h2 class="sec-h">Съёмка с дрона: поток в 2,9 раза больше оценки</h2>
+  <p class="lead">Мы сняли перекрёсток с дрона и посчитали машины по стоп-линиям двумя автоматическими методами с ручной проверкой (расхождение 0-12%).</p>
+  <div class="two">
+    <div class="tiles">
+      <div class="tile"><b>6 160</b><span>машин в час, реальный поток</span></div>
+      <div class="tile"><b>×2,9</b><span>больше первоначальной оценки</span></div>
+      <div class="tile"><b>132 с</b><span>цикл светофора (оценка - 70 с)</span></div>
+      <div class="tile"><b>1 545-1 773</b><span>машин в час на полосу, насыщенный поток</span></div>
+      <div class="tile"><b>5 из 8</b><span>циклов очередь не разъехалась (визуально)</span></div>
+      <div class="tile"><b>0-12%</b><span>расхождение авто- и ручного подсчёта</span></div>
+    </div>
+    <div>
+      <div class="tw"><table>
+        <thead><tr><th>Измерение</th><th>N</th><th>S</th><th>E</th><th>W</th></tr></thead>
+        <tbody>
+          <tr><td>Поток, авт/ч</td><td>2 121</td><td>1 685</td><td>1 331</td><td>1 021</td></tr>
+          <tr><td>Оценка, авт/ч</td><td>700</td><td>680</td><td>380</td><td>360</td></tr>
+          <tr><td>Полос</td><td>4</td><td>3</td><td>4</td><td>4</td></tr>
+          <tr><td>Налево / прямо / направо, %</td><td>32/56/12</td><td>16/64/20</td><td>14/74/12</td><td>10/61/29</td></tr>
+          <tr><td>Машин за цикл</td><td>69</td><td>49</td><td>44</td><td>27</td></tr>
+          <tr><td>Насыщенный поток, авт/ч на полосу</td><td>1 692</td><td>1 773</td><td>1 667</td><td>1 545</td></tr>
+        </tbody></table></div>
+      <p class="cap">Таблица 1. Измерения по видео. N, S, E, W - въезды с севера, юга, востока и запада.</p>
+    </div>
+  </div>
+</div></section>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2.5vw,32px)}
+.chart{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;margin:0}
+.chart img{width:100%;height:auto}
+.chart+.cap,.cw .cap{margin-top:8px}
+.cw b{color:var(--ink)}
+@media(max-width:800px){.charts{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="results" class="band alt"><div class="wrap">
+  <h2 class="sec-h">Результаты: очередь меньше в 2-4 раза</h2>
+  <p class="lead">Все результаты RL получены на оценочных потоках (2 120 машин в час). Измеренные с дрона потоки, цикл и насыщенный поток показывают, каким должен быть следующий этап.</p>
+  <div class="charts">
+    <div class="cw"><figure class="chart"><img src="c1.png" alt="График 1: средняя очередь 9,16 → 4,67, максимальная 23 → 15" loading="lazy"></figure><p class="cap"><b>График 1</b> показывает, насколько RL уменьшает очередь (модель очередей, 1 прогон): средняя 9,16 → 4,67 машины (-49%), максимальная 23 → 15 (-35%). Ось X - режим светофора, ось Y - машин в очереди.</p></div>
+    <div class="cw"><figure class="chart"><img src="c2.png" alt="График 2: поток по направлениям, измерено и оценка" loading="lazy"></figure><p class="cap"><b>График 2</b> показывает, что реальный поток в 2,5-3,5 раза больше первоначальной оценки. Ось X - машин в час, ось Y - направление въезда.</p></div>
+    <div class="cw"><figure class="chart"><img src="c3.png" alt="График 3: доля зелёного в цикле 132 с" loading="lazy"></figure><p class="cap"><b>График 3</b> показывает цикл 132 с и сколько из него горит зелёный: N - 41%, W - только 15%. Ось X - секунды цикла, ось Y - направление въезда.</p></div>
+    <div class="cw"><figure class="chart"><img src="d4.png" alt="График 4: насыщенный поток по полосам с 95% интервалами" loading="lazy"></figure><p class="cap"><b>График 4</b> показывает насыщенный поток 1 545-1 773 машин в час на полосу. Усики - 95% интервал, все четыре включают допущение модели 1 800. Ось X - машин в час на полосу, ось Y - направление.</p></div>
+  </div>
+  <div class="two" style="margin-top:clamp(20px,3vw,36px)">
+    <div>
+      <div class="tw"><table>
+        <thead><tr><th>Микросимуляция, 10 прогонов</th><th>Фикс. цикл</th><th>RL-агент</th></tr></thead>
+        <tbody>
+          <tr><td>Средняя очередь, машин</td><td>3,5 ± 0,1</td><td>0,8 ± 0,03</td></tr>
+          <tr><td>Максимальная очередь, машин</td><td>16,5 ± 1,1</td><td>8,4 ± 1,1</td></tr>
+          <tr><td>Средняя задержка, с на машину</td><td>14,2 ± 0,3</td><td>9,0 ± 0,1</td></tr>
+          <tr><td>Проехали за час</td><td>2 070 ± 32</td><td>2 073 ± 33</td></tr>
+        </tbody></table></div>
+      <p class="cap">Таблица 2. Среднее ± стандартное отклонение 10 прогонов по 1 часу, модель движения Krauss, как в SUMO. Разница очереди и задержки значима (t-тест, p &lt; 0,001).</p>
+      <div class="tw" style="margin-top:18px"><table>
+        <thead><tr><th>Источник</th><th>Что мерили</th><th>Меньше на</th></tr></thead>
+        <tbody>
+          <tr><td>Наша микросимуляция, 10 прогонов</td><td>очередь</td><td><b style="color:var(--blue)">77%</b></td></tr>
+          <tr><td>Наша модель очередей, 1 прогон</td><td>очередь</td><td><b style="color:var(--blue)">49%</b></td></tr>
+          <tr><td>Гипотеза</td><td>очередь</td><td>10-15%</td></tr>
+          <tr><td>Другие исследования [1-4]</td><td>задержка</td><td>10-37%</td></tr>
+        </tbody></table></div>
+      <p class="cap">Таблица 3. Наши результаты рядом с гипотезой и литературой.</p>
+    </div>
+    <div class="cw"><figure class="chart"><img src="sc.png" alt="График 5: секунды зелёного и машины за цикл, r = 0,95" loading="lazy"></figure><p class="cap"><b>График 5</b> показывает, что чем дольше горит зелёный, тем больше машин проезжает: r = 0,95 (10 циклов, p &lt; 0,001). Значит, пропускную способность ограничивает время зелёного, и умное распределение зелёного - главный рычаг. Ось X - секунд зелёного, ось Y - машин за цикл.</p></div>
+  </div>
+</div></section>
+
+<style>
+.simbox{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#e9e9e9}
+.simbox iframe{display:block;width:100%;height:1480px;border:0}
+@media(max-width:900px){.simbox iframe{height:2350px}}
+</style>
+<section id="sim" class="band"><div class="wrap">
+  <h2 class="sec-h">Живая симуляция: два перекрёстка рядом</h2>
+  <p class="lead">Слева светофор по фиксированному циклу, справа RL-агент. Поток машин одинаковый. Нажмите «Пуск», двигайте «Delay», крутите колесо мыши для масштаба, кликните по машине, чтобы увидеть её параметры.</p>
+  <div class="simbox"><iframe src="sim.html" title="Симуляция: фиксированный цикл против RL" loading="lazy"></iframe></div>
+</div></section>
+
+<style>
+.out{background:var(--navy);color:#fff}
+.out .lead{color:#cfdcf5}
+.out ol{padding-left:22px}.out li{margin-bottom:8px}
+.out .two>div{background:#1d3772;border-radius:14px;padding:18px 20px}
+.out h3{font-size:22px;margin-bottom:10px}
+.refs{font-size:15px;color:#cfdcf5}
+.refs li{margin-bottom:6px}
+footer{padding:18px max(5vw,16px);font-size:14px;color:var(--mute);text-align:center}
+</style>
+<section id="outcome" class="band out"><div class="wrap">
+  <h2 class="sec-h">Выводы</h2>
+  <p class="lead">На оценочных данных гипотеза подтвердилась с запасом: вместо ожидаемых 10-15% очередь уменьшилась на 49% в модели очередей и на 77% в микросимуляции.</p>
+  <div class="two">
+    <div><h3>Что мы узнали</h3><ol>
+      <li>Реальный поток - 6 160 машин в час, в 2,9 раза больше оценки.</li>
+      <li>Цикл светофора - 132 с; по визуальной оценке, в 5 из 8 циклов очередь не успевала разъехаться.</li>
+      <li>Допущение 1 800 машин в час на полосу подтверждено: все 95% интервалы его включают.</li>
+      <li>В микросимуляции RL уменьшил очередь на 77% и задержку на 37% без потери пропускной способности.</li>
+    </ol></div>
+    <div><h3>Дальнейшее развитие</h3><ol>
+      <li>Обучить агента на измеренной нагрузке 6 160 авт/ч и проверить в SUMO.</li>
+      <li>Снять видео в разные дни, сравнить с циклом Вебстера.</li>
+    </ol>
+    <h3 style="margin-top:18px">Источники</h3><ol class="refs">
+      <li>Rafique S. et al. RL for Adaptive Traffic Signal Control. arXiv:2408.15751, 2024.</li>
+      <li>Genders W., Razavi S. Evaluating RL State Representations for ATSC. arXiv:1901.00960, 2019.</li>
+      <li>Юмаганов А.С. и др. Алгоритм адаптивного управления светофорами на основе RL. 2024.</li>
+      <li>Zhang H. et al. CityFlow. WWW '19, 2019.</li>
+      <li>Smith S.F. et al. Real-Time Adaptive Traffic Signal Control: The East Liberty Pilot Test. CMU, 2012.</li>
+    </ol></div>
+  </div>
+</div></section>
+<footer>TrafiQ - научный проект. Секция «Информационные системы и технологии».</footer>
+</body>
+</html>

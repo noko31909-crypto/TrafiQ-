@@ -1,0 +1,686 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrafiQ SUMO View</title>
+<style>
+:root{--bg:#e9e9e9;--panel:#f4f4f4;--bar:#dcdcdc;--line:#b9b9b9;--ink:#1b1b1b;--mute:#5d5d5d;--acc:#1f5fbf;--lcdbg:#111;--lcd:#7CFC00;--canvas:#ffffff}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1d1f22;--panel:#26292d;--bar:#30343a;--line:#454a51;--ink:#eceff3;--mute:#a7adb5;--acc:#6ea1ff;--canvas:#ffffff}}
+:root[data-theme="dark"]{--bg:#1d1f22;--panel:#26292d;--bar:#30343a;--line:#454a51;--ink:#eceff3;--mute:#a7adb5;--acc:#6ea1ff;--canvas:#ffffff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.35 "Segoe UI",Tahoma,Arial,sans-serif}
+.app{max-width:1500px;margin:0 auto;padding:8px 16px 24px}
+.title{display:flex;align-items:center;gap:8px;padding:6px 10px;background:linear-gradient(#3b6db3,#2a548f);color:#fff;border-radius:6px 6px 0 0;font-weight:600}
+.title small{font-weight:400;opacity:.85}
+.tb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;background:var(--bar);border:1px solid var(--line);border-top:0}
+.tb button,.tb select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:4px 9px;cursor:pointer;min-height:30px}
+.tb button:hover{border-color:var(--acc)}
+.tb button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.lcd{font:600 17px/1 "Consolas","Courier New",monospace;background:var(--lcdbg);color:var(--lcd);padding:6px 9px;border-radius:3px;letter-spacing:1px;min-width:92px;text-align:right}
+.lbl{color:var(--mute)}
+input[type=range]{width:120px;accent-color:var(--acc)}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+@media (max-width:900px){.views{grid-template-columns:1fr}}
+.win{background:var(--panel);border:1px solid var(--line);border-radius:4px;overflow:hidden;min-width:0}
+.wt{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--bar);border-bottom:1px solid var(--line);font-weight:600}
+.wt .dot{width:10px;height:10px;border-radius:50%}
+.wt .sub{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
+canvas.view{display:block;width:100%;height:min(62vh,600px);background:var(--canvas);cursor:grab;touch-action:none}
+.st{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:6px 8px;border-top:1px solid var(--line)}
+.st div{min-width:0}.st b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.st span{color:var(--mute);font-size:11px}
+.phase{display:flex;gap:6px;align-items:center;padding:6px 8px;border-top:1px solid var(--line);flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:10px;background:var(--bar);font-size:12px;font-weight:600}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.bottom{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin-top:8px}
+@media (max-width:900px){.bottom{grid-template-columns:1fr}}
+canvas#plot{display:block;width:100%;height:220px;background:var(--canvas)}
+.log{height:220px;overflow:auto;white-space:pre-wrap;font:12px/1.45 Consolas,monospace;padding:6px 8px;background:var(--canvas);color:#1b1b1b}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+.note{padding:8px;color:var(--mute);font-size:12px}
+.info{position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:0 4px 18px #0003;min-width:230px;display:none;z-index:5}
+.info table td{font-size:12px;padding:3px 8px}
+.x{margin-left:auto;cursor:pointer;border:0;background:none;color:var(--ink);font-size:16px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="title">TrafiQ <small>— модель SUMO в браузере · фиксированный цикл против RL (Q-learning)</small></div>
+  <div class="tb">
+    <button id="run" title="Запуск">▶ Пуск</button>
+    <button id="stop" title="Стоп">■ Стоп</button>
+    <button id="stepb" title="Один шаг 1 с">⏭ Шаг</button>
+    <button id="reload" title="Заново">⟲ Заново</button>
+    <span class="sep"></span>
+    <span class="lbl">Time:</span><span class="lcd" id="time">0.00</span>
+    <span class="sep"></span>
+    <span class="lbl">Delay (ms):</span><input type="range" id="delay" min="0" max="500" step="10" value="100"><span id="dv">100</span>
+    <span class="sep"></span>
+    <span class="lbl">Потоки: оценка, 2 120 авт/ч</span>
+    <select id="color"><option value="std">Цвет: стандарт SUMO</option><option value="dir">Цвет: по направлению</option><option value="speed">Цвет: по скорости</option><option value="wait">Цвет: по ожиданию</option></select>
+    <button id="fit" title="Вписать карту">⌂ Вписать</button>
+    <button id="zout" title="Показать подъезды целиком">⤢ Вся сеть</button>
+  </div>
+
+  <div class="views">
+    <div class="win"><div class="wt"><span class="dot" style="background:#8a8f98"></span>fixed - фиксированный цикл<span class="sub" id="sub0"></span></div>
+      <canvas class="view" id="v0"></canvas>
+      <div class="phase" id="ph0"></div>
+      <div class="st" id="st0"></div></div>
+    <div class="win"><div class="wt"><span class="dot" style="background:#1f5fbf"></span>rl - адаптивный светофор (Q-learning)<span class="sub" id="sub1"></span></div>
+      <canvas class="view" id="v1"></canvas>
+      <div class="phase" id="ph1"></div>
+      <div class="st" id="st1"></div></div>
+  </div>
+
+  <div class="bottom">
+    <div class="win"><div class="wt">Машин в очереди (стоят, v &lt; 0,1 м/с) — как в SUMO<span class="sub"><span style="color:#8a8f98">■</span> fixed &nbsp; <span style="color:#1f5fbf">■</span> rl</span></div><canvas id="plot"></canvas></div>
+    <div class="win"><div class="wt">Message Window</div><div class="log" id="log"></div></div>
+  </div>
+
+  <div class="bottom">
+    <div class="win"><div class="wt">Итог: 10 прогонов по 1 часу (сиды 1001–1010)<span class="sub" id="evsub"></span></div>
+      <table id="ev"></table>
+      <div class="note" id="evnote"></div></div>
+    <div class="win"><div class="wt">Как устроена модель</div>
+      <div class="note" style="color:var(--ink)">
+        Та же сеть, что в <b>build.py</b> проекта SUMO: подъезд 300 м + 100 м до стоп-линии, полосы по съёмке, отдельные съезды направо (без светофора, уступают при слиянии), левый поворот с крайней левой полосы.
+        Движение — модель Krauss (как в SUMO): длина 5 м, зазор 2,5 м, разгон 2,6, торможение 4,5 м/с², σ = 0,5, шаг 1 с.
+        Светофор — план из config.py: жёлтый 3 с, все красные. RL-агент: состояние (очереди N,S,E,W, фаза, τ), действия «держать / следующая фаза», τ ≥ 10 с, τ ≤ 60 с, награда −Σочередей.
+        Колесо мыши — масштаб, перетаскивание — сдвиг, клик по машине — её параметры.
+      </div></div>
+  </div>
+</div>
+<div class="info" id="info"><div class="wt">Параметры машины<button class="x" id="ix">×</button></div><table id="it"></table></div>
+
+<script>// TrafiQ micro-simulation: a JavaScript copy of the SUMO model in trafix-sumo/
+// (build.py geometry, config.py data, sim.py signal + Q-learning logic).
+// Car following: Krauss model with SUMO default parameters, step 1 s.
+"use strict";
+const TQ = (function () {
+  const W = 3.2, VLEN = 5, MINGAP = 2.5, ACC = 2.6, DEC = 4.5, SIGMA = 0.5, TAU = 1;
+  const VMAX = 16.67, VSLIP = 8.33, VLEFT = 9.0;
+  const FAR_M = 300, SPLIT_M = 100;
+  const YELLOW = 3; let TAU_MIN = 10; const TAU_MAX = 60, ALPHA = 0.15;
+  const ENV = (typeof process !== "undefined" && process.env) || {};
+  const GAMMA = +(ENV.TQ_GAMMA || 0.95), DI = +(ENV.TQ_DI || 1), RW = ENV.TQ_REWARD || "q";
+  if (ENV.TQ_TMIN) TAU_MIN = +ENV.TQ_TMIN;
+  const QUEUE_BINS = [0, 1, 3, 6, 10, 15, 25], TAU_BINS = [0, 10, 20, 40];
+  const AP = ["N", "S", "E", "W"];
+  const TOWARD = { N: [0, -1], S: [0, 1], E: [-1, 0], W: [1, 0] };
+  const OPP = { N: "S", S: "N", E: "W", W: "E" };
+  const LEFT = { N: "E", S: "W", E: "S", W: "N" };
+  const RIGHT = { N: "W", S: "E", E: "N", W: "S" };
+  const MOVES = ["left", "through", "right"];
+
+  const DATA = {
+    video: {
+      title: "Данные видео (измерено)",
+      VOLUMES: { N: 2121, S: 1685, E: 1331, W: 1021 },
+      TURN: { N: { left: .32, through: .556, right: .124 }, S: { left: .16, through: .636, right: .204 },
+              E: { left: .14, through: .743, right: .117 }, W: { left: .10, through: .611, right: .289 } },
+      LANES: { N: 4, S: 3, E: 4, W: 4 },
+      LEFT_LANES: { N: 2, S: 1, E: 1, W: 1 },
+      QUEUE_BINS: [0, 1, 3, 6, 10, 15, 25],
+      STAGES: [[["E"], 19], [["E", "W"], 15], [["W"], 5], [[], 5], [["N"], 29], [["N", "S"], 25], [["S"], 16], [[], 6]],
+    },
+    report: {
+      title: "Данные отчёта (оценка)",
+      VOLUMES: { N: 700, S: 680, E: 380, W: 360 },
+      TURN: { N: { left: .15, through: .70, right: .15 }, S: { left: .15, through: .70, right: .15 },
+              E: { left: .15, through: .70, right: .15 }, W: { left: .15, through: .70, right: .15 } },
+      LANES: { N: 3, S: 3, E: 4, W: 4 },
+      LEFT_LANES: { N: 1, S: 1, E: 1, W: 1 },
+      QUEUE_BINS: [0, 1, 3, 6, 10, 15, 25],
+      STAGES: [[["N", "S"], 35], [["E", "W"], 30]],
+    },
+  };
+
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ---------- geometry ----------
+  const rcw = (d) => [d[1], -d[0]]; // right-hand normal of a heading
+  function armPt(k, D, off, outbound) {
+    const d = TOWARD[k], r = rcw(d);
+    const s = outbound ? -1 : 1;
+    return [-d[0] * D + s * r[0] * off, -d[1] * D + s * r[1] * off];
+  }
+  function bez2(a, c, b, n) {
+    const p = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      p.push([u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]);
+    }
+    return p;
+  }
+  function bez3(a, b, c, d, n) {
+    const p = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      p.push([u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0],
+              u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1]]);
+    }
+    return p;
+  }
+
+  function buildNet(D) {
+    const L = D.LANES, lanesOut = (k) => L[OPP[k]];
+    const J = Math.max(...AP.map((k) => Math.max(L[k], lanesOut(k)))) * W + 4;
+    const lanes = {}, list = [];
+    function mk(id, kind, k, idx, pts, speed, extra) {
+      const cum = [0];
+      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const o = Object.assign({ id, kind, k, idx, pts, cum, len: cum[cum.length - 1], speed, veh: [], halting: true }, extra || {});
+      lanes[id] = o; list.push(o);
+      return o;
+    }
+    for (const k of AP) {
+      const li = L[k], lo = lanesOut(k);
+      for (let j = 0; j <= li; j++) {
+        const off = (li + 1 - j - 0.5) * W;
+        mk(`${k}_far_${j}`, "far", k, j, [armPt(k, SPLIT_M + FAR_M, off), armPt(k, SPLIT_M, off)], VMAX);
+      }
+      for (let j = 0; j < li; j++) {
+        const off = (li - j - 0.5) * W;
+        mk(`${k}_in_${j}`, "in", k, j, [armPt(k, SPLIT_M, off), armPt(k, J, off)], VMAX);
+      }
+      for (let j = 0; j < lo; j++) {
+        const off = (lo - j - 0.5) * W;
+        mk(`${k}_out_${j}`, "out", k, j, [armPt(k, J, off, true), armPt(k, SPLIT_M, off, true)], VMAX);
+        mk(`${k}_exit_${j}`, "exit", k, j, [armPt(k, SPLIT_M, off, true), armPt(k, SPLIT_M + FAR_M, off, true)], VMAX);
+      }
+    }
+    for (const k of AP) {
+      const li = L[k], m = RIGHT[k], n = lanesOut(m);
+      const s = armPt(k, SPLIT_M, (li + 0.5) * W), e = armPt(m, SPLIT_M, (n - 0.5) * W, true);
+      mk(`${k}_right`, "slip", k, 0, bez2(s, [(s[0] + e[0]) / 4, (s[1] + e[1]) / 4], e, 24), VSLIP);
+      for (let i = 0; i < li; i++) {
+        const a = lanes[`${k}_in_${i}`], b = lanes[`${OPP[k]}_out_${i}`];
+        mk(`:${k}_thr_${i}`, "int", k, i, [a.pts[1], b.pts[0]], VMAX, { move: "through" });
+      }
+      const m2 = LEFT[k], last = lanesOut(m2) - 1;
+      for (let j = 0; j < D.LEFT_LANES[k]; j++) {
+        const a = lanes[`${k}_in_${li - 1 - j}`].pts[1], b = lanes[`${m2}_out_${last - j}`].pts[0];
+        const d1 = TOWARD[k], d2 = TOWARD[m2], h = Math.hypot(a[0] - b[0], a[1] - b[1]) * 0.45;
+        mk(`:${k}_left_${j}`, "int", k, li - 1 - j, bez3(a, [a[0] + d1[0] * h, a[1] + d1[1] * h], [b[0] + d2[0] * h, b[1] + d2[1] * h], b, 20), VLEFT, { move: "left" });
+      }
+    }
+    for (const o of list) o.halting = o.kind === "far" || o.kind === "in";
+    const routes = {};
+    for (const k of AP) {
+      const li = L[k], m2 = LEFT[k], last = lanesOut(m2) - 1;
+      routes[`${k}_right`] = [[lanes[`${k}_far_0`], lanes[`${k}_right`], lanes[`${RIGHT[k]}_exit_${lanesOut(RIGHT[k]) - 1 - (lanesOut(RIGHT[k]) - 1)}`]]];
+      routes[`${k}_through`] = [];
+      for (let i = 0; i < li; i++)
+        routes[`${k}_through`].push([lanes[`${k}_far_${i + 1}`], lanes[`${k}_in_${i}`], lanes[`:${k}_thr_${i}`], lanes[`${OPP[k]}_out_${i}`], lanes[`${OPP[k]}_exit_${i}`]]);
+      routes[`${k}_left`] = [];
+      for (let j = 0; j < D.LEFT_LANES[k]; j++)
+        routes[`${k}_left`].push([lanes[`${k}_far_${li - j}`], lanes[`${k}_in_${li - 1 - j}`], lanes[`:${k}_left_${j}`], lanes[`${m2}_out_${last - j}`], lanes[`${m2}_exit_${last - j}`]]);
+    }
+    return { J, lanes, list, routes, L, lanesOut };
+  }
+
+  function pointAt(l, s) {
+    const c = l.cum, p = l.pts;
+    if (s <= 0) s = 0;
+    if (s >= l.len) s = l.len;
+    let i = 1;
+    while (i < c.length - 1 && c[i] < s) i++;
+    const t = (s - c[i - 1]) / ((c[i] - c[i - 1]) || 1);
+    const x = p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, y = p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t;
+    return [x, y, Math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0])];
+  }
+
+  const bin = (x, e) => { let i = 0; for (let j = 0; j < e.length; j++) if (x >= e[j]) i = j; return i; };
+
+  // ---------- simulation ----------
+  class Sim {
+    constructor(dataKey, seed, mode, Q, opts) {
+      this.D = DATA[dataKey]; this.dataKey = dataKey;
+      this.net = buildNet(this.D);
+      this.mode = mode; this.Q = Q || {}; this.learn = !!(opts && opts.learn); this.eps = (opts && opts.eps) || 0;
+      this.horizon = (opts && opts.horizon) || 3600;
+      this.rngA = rng(seed); this.rngD = rng(seed * 7919 + 13); this.rngP = rng(seed * 31 + 7);
+      this.flows = [];
+      for (const k of AP) for (const m of MOVES)
+        this.flows.push({ k, m, p: this.D.VOLUMES[k] * this.D.TURN[k][m] / 3600, pending: 0, id: `${k}_${m}`, n: 0 });
+      this.t = 0; this.stage = 0; this.tau = 0; this.yellow = 0; this.losing = new Set();
+      this.veh = []; this.nextId = 0;
+      this.totals = []; this.perAp = { N: 0, S: 0, E: 0, W: 0 }; this.q = { N: 0, S: 0, E: 0, W: 0 };
+      this.arrived = 0; this.delaySum = 0; this.maxQ = 0; this.last = null; this.decisions = 0; this.switches = 0; this.passed = 0;
+      this.log = [];
+    }
+    green() {
+      const g = new Set(this.D.STAGES[this.stage][0]);
+      if (this.yellow > 0) for (const k of this.losing) g.delete(k);
+      return g;
+    }
+    linkState(k, move) {
+      if (this.yellow > 0 && this.losing.has(k)) return "y";
+      const g = this.green();
+      if (!g.has(k)) return "r";
+      return move === "left" && g.has(OPP[k]) ? "g" : "G";
+    }
+    nextStage() { return (this.stage + 1) % this.D.STAGES.length; }
+    requestSwitch() {
+      const nxt = new Set(this.D.STAGES[this.nextStage()][0]);
+      this.losing = new Set([...this.D.STAGES[this.stage][0]].filter((k) => !nxt.has(k)));
+      this.switches++;
+      if (this.losing.size) this.yellow = YELLOW; else this.enterNext();
+    }
+    enterNext() { this.stage = this.nextStage(); this.tau = 0; this.losing = new Set(); }
+    allRed() { return this.D.STAGES[this.stage][0].length === 0; }
+    encode() {
+      return AP.map((k) => bin(this.q[k], this.D.QUEUE_BINS)).concat([this.stage, bin(this.tau, TAU_BINS)]).join(",");
+    }
+    qv(s) { return this.Q[s] || (this.Q[s] = [0, 0]); }
+    control() {
+      if (this.yellow > 0) return;
+      const dur = this.D.STAGES[this.stage][1];
+      if (this.mode === "fixed" || this.allRed()) {
+        if (this.tau >= dur) this.requestSwitch();
+        return;
+      }
+      if (this.tau < TAU_MIN) return;
+      if (this.tau < TAU_MAX && (this.tau - TAU_MIN) % (this.D.DI || DI) !== 0) return;
+      const s = this.encode();
+      const r = RW === "thr" ? this.passed - (this.passed0 || 0) : RW === "qsum" ? -(this.qacc || 0) : -(this.q.N + this.q.S + this.q.E + this.q.W);
+      this.passed0 = this.passed; this.qacc = 0;
+      if (this.learn && this.last) {
+        const v = this.qv(this.last.s), n = this.qv(s);
+        v[this.last.a] += ALPHA * (r + GAMMA * Math.max(n[0], n[1]) - v[this.last.a]);
+      }
+      let a;
+      if (this.tau >= TAU_MAX) a = 1;
+      else if (this.rngP() < this.eps) a = this.rngP() < 0.5 ? 0 : 1;
+      else {
+        const v = this.Q[s];
+        a = !v || v[0] === v[1] ? (this.rngP() < 0.5 ? 0 : 1) : (v[0] > v[1] ? 0 : 1);
+      }
+      this.last = { s, a }; this.decisions++;
+      if (a === 1) this.requestSwitch();
+    }
+
+    // stop point inside lane l (left-turn wait point) — returns pos or null
+    obstacle(l) {
+      if (l.kind !== "int" || l.move !== "left") return null;
+      const wp = l.len * 0.4;
+      return this.leftFoes(l.k) ? wp : null;
+    }
+    leftFoes(k) {
+      const o = OPP[k], st = this.linkState(o, "through"), net = this.net;
+      for (let i = 0; i < net.L[o]; i++) {
+        const thr = net.lanes[`:${o}_thr_${i}`];
+        for (const v of thr.veh) if (v.pos < thr.len * 0.75) return true;
+        if (st === "r") continue;
+        const inn = net.lanes[`${o}_in_${i}`];
+        for (const v of inn.veh) {
+          const nl = v.route[v.idx + 1];
+          if (!nl || nl.move !== "through") continue;
+          const d = inn.len - v.pos;
+          if (st === "y") { if (v.v > 1 && d < (v.v * v.v) / (2 * DEC)) return true; }
+          else if (d < 4 * Math.max(v.v, 1)) return true;
+        }
+      }
+      return false;
+    }
+    // can a vehicle (speed v, distance d to boundary) pass from lane a into lane b?
+    canEnter(a, b, d, v) {
+      if (b.kind === "int") {
+        const st = this.linkState(b.k, b.move);
+        if (st === "r") return false;
+        if (st === "y") return d < (v * v) / (2 * DEC);
+        return true;
+      }
+      if (a.kind === "slip") {
+        if (b.veh.length && b.veh[b.veh.length - 1].pos < VLEN + MINGAP + 1) return false;
+        const src = this.net.lanes[`${b.k}_out_${b.idx}`];
+        for (const u of src.veh) {
+          const du = src.len - u.pos;
+          if (du < 6 + u.v * 3 && (u.v > 0.5 || du < 6)) return false;
+        }
+        return true;
+      }
+      return true;
+    }
+    vsafe(gap, vL, v) {
+      if (gap <= 0) return 0;
+      return Math.max(0, vL + (gap - vL * TAU) / ((v + vL) / (2 * DEC) + TAU));
+    }
+    newSpeed(veh) {
+      const l = veh.lane, p = veh.pos, v = veh.v;
+      let lim = Math.min(v + ACC, l.speed);
+      const ob = this.obstacle(l);
+      if (ob !== null && p < ob) lim = Math.min(lim, this.vsafe(ob - p, 0, v));
+      if (veh.li > 0) {
+        const a = l.veh[veh.li - 1];
+        lim = Math.min(lim, this.vsafe(a.pos - a.len - p - MINGAP, a.v, v));
+      } else {
+        let dist = l.len - p, j = veh.idx + 1, prev = l;
+        while (j < veh.route.length && dist < 160) {
+          const nl = veh.route[j];
+          if (!this.canEnter(prev, nl, dist, v)) { lim = Math.min(lim, this.vsafe(dist - 0.2, 0, v)); break; }
+          if (nl.speed < lim) lim = Math.min(lim, Math.sqrt(nl.speed * nl.speed + 2 * 2.5 * Math.max(0, dist)));
+          const o2 = this.obstacle(nl);
+          const lastV = nl.veh.length ? nl.veh[nl.veh.length - 1] : null;
+          if (o2 !== null && (!lastV || lastV.pos > o2)) { lim = Math.min(lim, this.vsafe(dist + o2, 0, v)); break; }
+          if (lastV) { lim = Math.min(lim, this.vsafe(dist + lastV.pos - lastV.len - MINGAP, lastV.v, v)); break; }
+          dist += nl.len; prev = nl; j++;
+        }
+      }
+      const dawdle = SIGMA * Math.min(ACC, lim) * this.rngD();
+      return Math.max(0, lim - dawdle);
+    }
+    insert(f) {
+      const routes = this.net.routes[f.id];
+      let best = null, bestGap = -1;
+      for (const r of routes) {
+        const l = r[0], last = l.veh.length ? l.veh[l.veh.length - 1] : null;
+        const gap = last ? last.pos - last.len - MINGAP : 1e9;
+        const g2 = gap + this.rngD() * 0.01;
+        if (g2 > bestGap) { bestGap = g2; best = r; }
+      }
+      if (bestGap < 0) return false;
+      const l = best[0], last = l.veh.length ? l.veh[l.veh.length - 1] : null;
+      const v0 = last ? Math.min(VMAX, this.vsafe(bestGap, last.v, VMAX)) : VMAX;
+      if (last && v0 < 0.5 && bestGap < 1) return false;
+      let ideal = 0; for (const x of best) ideal += x.len / x.speed;
+      const veh = { id: `${f.id}.${f.n++}`, k: f.k, m: f.m, route: best, idx: 0, lane: l, pos: 0, v: v0, len: VLEN,
+                    depart: this.t, ideal, wait: 0, n: this.nextId++, li: l.veh.length };
+      l.veh.push(veh); this.veh.push(veh);
+      return true;
+    }
+    step() {
+      for (const f of this.flows) if (this.rngA() < f.p) f.pending++;
+      for (const f of this.flows) if (f.pending > 0 && this.insert(f)) f.pending--;
+      const vs = this.veh;
+      for (const v of vs) v.nv = this.newSpeed(v);
+      const gone = [];
+      for (const v of vs) {
+        v.px = v.x; v.py = v.y; v.pa = v.a;
+        v.v = v.nv; v.pos += v.v;
+        v.wait = v.v < 0.1 ? v.wait + 1 : 0;
+        while (v.pos > v.lane.len) {
+          v.pos -= v.lane.len; v.idx++;
+          if (v.idx >= v.route.length) { gone.push(v); break; }
+          v.lane = v.route[v.idx];
+          if (v.lane.kind === "int") this.passed++;
+        }
+      }
+      if (gone.length) {
+        const g = new Set(gone);
+        this.veh = vs.filter((v) => !g.has(v));
+        for (const v of gone) { this.arrived++; this.delaySum += Math.max(0, this.t + 1 - v.depart - v.ideal); }
+      }
+      for (const l of this.net.list) l.veh.length = 0;
+      for (const v of this.veh) v.lane.veh.push(v);
+      for (const l of this.net.list) {
+        if (l.veh.length > 1) l.veh.sort((a, b) => b.pos - a.pos);
+        for (let i = 0; i < l.veh.length; i++) l.veh[i].li = i;
+      }
+      this.t++;
+      if (this.yellow > 0) { this.yellow--; if (this.yellow === 0) this.enterNext(); } else this.tau++;
+      const q = { N: 0, S: 0, E: 0, W: 0 };
+      for (const l of this.net.list) if (l.halting) for (const v of l.veh) if (v.v < 0.1) q[l.k]++;
+      this.q = q;
+      const tot = q.N + q.S + q.E + q.W;
+      this.qacc = (this.qacc || 0) + tot;
+      this.totals.push(tot); if (tot > this.maxQ) this.maxQ = tot;
+      for (const k of AP) this.perAp[k] += q[k];
+    }
+    tick() { this.control(); this.step(); }
+    done() { return this.t >= this.horizon; }
+    pending() { return this.flows.reduce((s, f) => s + f.pending, 0); }
+    metrics() {
+      const n = this.totals.length || 1;
+      return { mean: this.totals.reduce((a, b) => a + b, 0) / n, max: this.maxQ, arrived: this.arrived,
+               delay: this.arrived ? this.delaySum / this.arrived : 0, backlog: this.pending(), switches: this.switches };
+    }
+  }
+
+  return { Sim, DATA, buildNet, pointAt, AP, OPP, LEFT, RIGHT, W, VLEN, TOWARD, armPt,
+           consts: { YELLOW, TAU_MIN, TAU_MAX, ALPHA, GAMMA, ACC, DEC, SIGMA, MINGAP, VMAX } };
+})();
+if (typeof module !== "undefined") module.exports = TQ;
+</script>
+<script>
+const QDATA = {"report":{"Q":{"0,0,0,0,0,1":[-13.313,-15.971],"0,0,0,0,1,1":[-14.303,-14.893],"0,0,0,1,0,1":[-17.478,-16.162],"1,0,0,0,1,1":[-16.213,-14.838],"0,0,1,0,0,1":[-17.213,-16.657],"0,1,0,0,1,1":[-16.778,-16.437],"2,0,0,0,1,1":[-17.611,-15.121],"1,1,0,0,1,1":[-16.744,-13.853],"0,0,1,1,0,1":[-18.302,-16.098],"2,1,0,0,1,1":[-19.466,-14.541],"0,2,0,0,1,1":[-16.99,-15.795],"1,2,0,0,1,1":[-18.951,-13.927],"0,0,0,2,0,1":[-18.585,-15.748],"0,0,1,2,0,1":[-19.798,-16.653],"0,0,2,1,0,1":[-17.948,-16.476],"2,2,0,0,1,1":[-20.452,-16.113],"0,0,2,0,0,1":[-18.125,-16.144],"0,1,0,0,0,1":[-10.751,-16.221],"1,0,1,0,1,1":[-1.795,-2.54],"1,1,1,0,1,1":[-0.45,-7.376],"3,1,0,0,1,1":[-17.959,-17.424],"0,1,1,0,0,1":[-15.696,-18.24],"1,1,1,0,0,1":[-1.11,-1.898],"0,1,1,0,1,1":[-2.053,-7.464],"1,0,1,1,0,1":[-18.37,-16.97],"3,2,0,0,1,1":[-2.775,-1.978],"1,0,0,0,0,1":[-15.352,-17.115],"2,1,1,0,1,1":[-2.093,-2.032],"0,1,0,1,0,1":[-6.252,-12.132],"0,0,2,2,0,1":[-11.768,-13.376],"1,1,0,0,1,2":[-14.52,-14.363],"0,1,1,1,0,1":[-9.139,-11.136],"0,3,0,0,1,1":[-10.552,-11.498],"3,0,0,0,1,1":[-12.464,-13.707],"1,0,1,0,0,1":[-17.559,-17.94],"1,0,0,1,0,1":[-17.6,-17.678],"2,3,0,0,1,1":[-6.941,-8.036],"1,1,0,1,1,1":[-12.337,-12.976],"1,3,0,0,1,1":[-10.942,-11.953],"0,0,1,0,1,1":[-0.3,0],"0,2,0,1,1,1":[-1.11,-2.573],"0,0,0,0,0,2":[-9.77,-16.338],"1,0,0,0,1,2":[-9.206,-12.093],"0,0,1,0,0,2":[-16.636,-15.841],"0,0,2,0,0,2":[-13.215,-13.61],"0,0,2,1,0,2":[-4.387,-5.959],"1,0,0,1,1,1":[-6.279,-8.546],"2,1,0,0,1,2":[-4.421,-6.018],"0,1,0,0,1,2":[-11.925,-11.631],"0,1,0,0,0,2":[-5.494,-7.186],"0,1,0,1,1,1":[-2.284,-4.582],"0,0,0,1,0,2":[-17.327,-15.974],"0,1,2,0,0,1":[-2.955,-4.808],"0,0,1,1,0,2":[-15.864,-15.263],"1,2,0,1,1,1":[-0.9,-2.508],"0,2,0,0,0,1":[-8.926,-9.027],"1,0,2,0,0,1":[-0.6,-2.284],"0,0,0,2,0,2":[-0.6,0],"0,0,1,2,0,2":[-0.9,-4.331],"1,1,1,1,0,1":[-1.387,-3.324],"2,0,0,0,0,1":[-2.705,-3.328],"1,0,2,1,0,1":[-2.092,-5.628],"2,0,1,0,0,1":[-6.78,-5.63],"0,0,0,0,1,2":[-9.664,-10.381],"1,2,0,0,1,2":[0,-2.378],"1,0,0,1,0,2":[-15.537,-15.719],"1,0,1,0,0,2":[-7.959,-7.243],"0,2,0,0,1,2":[0,-2.443],"0,0,0,1,1,1":[0,-2.55],"0,0,1,0,0,3":[-3.236,-4.449],"0,0,1,1,0,3":[-4.629,-6.552],"2,0,0,0,1,2":[-1.807,-3.506],"0,0,0,0,0,3":[-2.853,-4.407],"0,0,0,1,0,3":[-7.195,-8.085],"0,0,2,0,0,3":[-1.997,-2.652],"0,0,2,1,0,3":[-4.698,-6.37]},"eval":{"fixed":{"mean":3.490444444444445,"mean_sd":0.12694043946460787,"max":16.5,"max_sd":1.0801234497346435,"arrived":2069.8,"arrived_sd":31.772804583654725,"delay":14.249392532942057,"delay_sd":0.31596300749321365,"backlog":0,"backlog_sd":0},"rl":{"mean":0.8178611111111111,"mean_sd":0.0332919109912387,"max":8.4,"max_sd":1.0749676997731399,"arrived":2073.1,"arrived_sd":33.43135587372363,"delay":9.031488922502275,"delay_sd":0.11518351169001328,"backlog":0,"backlog_sd":0}},"episodes":400},"video":{"Q":{"0,0,0,0,0,1":[-13.313,-15.971],"0,0,0,0,1,1":[-14.303,-14.893],"0,0,0,1,0,1":[-17.478,-16.162],"1,0,0,0,1,1":[-16.213,-14.838],"0,0,1,0,0,1":[-17.213,-16.657],"0,1,0,0,1,1":[-16.778,-16.437],"2,0,0,0,1,1":[-17.611,-15.121],"1,1,0,0,1,1":[-16.744,-13.853],"0,0,1,1,0,1":[-18.302,-16.098],"2,1,0,0,1,1":[-19.466,-14.541],"0,2,0,0,1,1":[-16.99,-15.795],"1,2,0,0,1,1":[-18.951,-13.927],"0,0,0,2,0,1":[-18.585,-15.748],"0,0,1,2,0,1":[-19.798,-16.653],"0,0,2,1,0,1":[-17.948,-16.476],"2,2,0,0,1,1":[-20.452,-16.113],"0,0,2,0,0,1":[-18.125,-16.144],"0,1,0,0,0,1":[-10.751,-16.221],"1,0,1,0,1,1":[-1.795,-2.54],"1,1,1,0,1,1":[-0.45,-7.376],"3,1,0,0,1,1":[-17.959,-17.424],"0,1,1,0,0,1":[-15.696,-18.24],"1,1,1,0,0,1":[-1.11,-1.898],"0,1,1,0,1,1":[-2.053,-7.464],"1,0,1,1,0,1":[-18.37,-16.97],"3,2,0,0,1,1":[-2.775,-1.978],"1,0,0,0,0,1":[-15.352,-17.115],"2,1,1,0,1,1":[-2.093,-2.032],"0,1,0,1,0,1":[-6.252,-12.132],"0,0,2,2,0,1":[-11.768,-13.376],"1,1,0,0,1,2":[-14.52,-14.363],"0,1,1,1,0,1":[-9.139,-11.136],"0,3,0,0,1,1":[-10.552,-11.498],"3,0,0,0,1,1":[-12.464,-13.707],"1,0,1,0,0,1":[-17.559,-17.94],"1,0,0,1,0,1":[-17.6,-17.678],"2,3,0,0,1,1":[-6.941,-8.036],"1,1,0,1,1,1":[-12.337,-12.976],"1,3,0,0,1,1":[-10.942,-11.953],"0,0,1,0,1,1":[-0.3,0],"0,2,0,1,1,1":[-1.11,-2.573],"0,0,0,0,0,2":[-9.77,-16.338],"1,0,0,0,1,2":[-9.206,-12.093],"0,0,1,0,0,2":[-16.636,-15.841],"0,0,2,0,0,2":[-13.215,-13.61],"0,0,2,1,0,2":[-4.387,-5.959],"1,0,0,1,1,1":[-6.279,-8.546],"2,1,0,0,1,2":[-4.421,-6.018],"0,1,0,0,1,2":[-11.925,-11.631],"0,1,0,0,0,2":[-5.494,-7.186],"0,1,0,1,1,1":[-2.284,-4.582],"0,0,0,1,0,2":[-17.327,-15.974],"0,1,2,0,0,1":[-2.955,-4.808],"0,0,1,1,0,2":[-15.864,-15.263],"1,2,0,1,1,1":[-0.9,-2.508],"0,2,0,0,0,1":[-8.926,-9.027],"1,0,2,0,0,1":[-0.6,-2.284],"0,0,0,2,0,2":[-0.6,0],"0,0,1,2,0,2":[-0.9,-4.331],"1,1,1,1,0,1":[-1.387,-3.324],"2,0,0,0,0,1":[-2.705,-3.328],"1,0,2,1,0,1":[-2.092,-5.628],"2,0,1,0,0,1":[-6.78,-5.63],"0,0,0,0,1,2":[-9.664,-10.381],"1,2,0,0,1,2":[0,-2.378],"1,0,0,1,0,2":[-15.537,-15.719],"1,0,1,0,0,2":[-7.959,-7.243],"0,2,0,0,1,2":[0,-2.443],"0,0,0,1,1,1":[0,-2.55],"0,0,1,0,0,3":[-3.236,-4.449],"0,0,1,1,0,3":[-4.629,-6.552],"2,0,0,0,1,2":[-1.807,-3.506],"0,0,0,0,0,3":[-2.853,-4.407],"0,0,0,1,0,3":[-7.195,-8.085],"0,0,2,0,0,3":[-1.997,-2.652],"0,0,2,1,0,3":[-4.698,-6.37]},"eval":{"fixed":{"mean":3.490444444444445,"mean_sd":0.12694043946460787,"max":16.5,"max_sd":1.0801234497346435,"arrived":2069.8,"arrived_sd":31.772804583654725,"delay":14.249392532942057,"delay_sd":0.31596300749321365,"backlog":0,"backlog_sd":0},"rl":{"mean":0.8178611111111111,"mean_sd":0.0332919109912387,"max":8.4,"max_sd":1.0749676997731399,"arrived":2073.1,"arrived_sd":33.43135587372363,"delay":9.031488922502275,"delay_sd":0.11518351169001328,"backlog":0,"backlog_sd":0}},"episodes":400}};
+const C = TQ;
+const $ = (id) => document.getElementById(id);
+const COL = { N: "#e6194b", S: "#3cb44b", E: "#4363d8", W: "#f58231" };
+const NAME = { N: "Turan N", S: "Turan S", E: "Saraishyk E", W: "Saraishyk W" };
+const STREET = { N: "Север", S: "Юг", E: "Восток", W: "Запад" };
+let dataKey = "report", sims = [], seed = 1001, running = false, delay = 100, acc = 0, lastT = 0, colorMode = "std", sel = null;
+let view = { x: 0, y: 0, s: 3 };
+const canv = [$("v0"), $("v1")];
+
+function cloneQ(q) { const o = {}; for (const k in q) o[k] = q[k].slice(); return o; }
+function reset() {
+  sims = [new C.Sim(dataKey, seed, "fixed"), new C.Sim(dataKey, seed, "rl", cloneQ(QDATA[dataKey].Q))];
+  for (const s of sims) for (const v of s.veh) place(v);
+  logLines = []; $("log").innerHTML = "";
+  log(`Загружена сеть: ${dataKey === "video" ? "данные видео" : "данные отчёта"}, полосы N/S/E/W = ${["N","S","E","W"].map(k=>sims[0].D.LANES[k]).join("/")}, цикл fixed = ${sims[0].D.STAGES.reduce((a,s)=>a+s[1],0) + C.consts.YELLOW * sims[0].D.STAGES.filter((s,i,arr)=>s[0].some(k=>!arr[(i+1)%arr.length][0].includes(k))).length} с.`);
+  log(`Q-таблица rl: ${Object.keys(QDATA[dataKey].Q).length} состояний, обучена ${QDATA[dataKey].episodes} эпизодов на этой модели.`);
+  sel = null; $("info").style.display = "none";
+  renderEval(); draw(0); drawStats(); drawPlot();
+}
+function place(v) { const p = C.pointAt(v.lane, v.pos); v.x = p[0]; v.y = p[1]; v.a = p[2]; }
+let logLines = [];
+function log(t) { logLines.push(t); if (logLines.length > 300) logLines.shift(); const el = $("log"); el.textContent = logLines.join("\n"); el.scrollTop = el.scrollHeight; }
+function stageName(s, i) { const g = s.D.STAGES[i][0]; return g.length ? g.join("+") : "все красные"; }
+
+function stepAll() {
+  for (let i = 0; i < 2; i++) {
+    const s = sims[i], st0 = s.stage, sw0 = s.switches;
+    s.tick();
+    for (const v of s.veh) { if (v.px === undefined) { place(v); v.px = v.x; v.py = v.y; v.pa = v.a; } else place(v); }
+    if (s.stage !== st0 && i === 1) log(`${fmt(s.t)}  rl → ${stageName(s, s.stage)}  (очередь ${sum(s.q)})`);
+  }
+  if (sims[0].done()) { running = false; $("run").classList.remove("on"); const a = sims[0].metrics(), b = sims[1].metrics();
+    log(`Конец часа. Средняя очередь: fixed ${a.mean.toFixed(1)}, rl ${b.mean.toFixed(1)} (${pct(a.mean,b.mean)}). Прибыло: ${a.arrived} / ${b.arrived}.`); }
+}
+const sum = (q) => q.N + q.S + q.E + q.W;
+const pct = (a, b) => { if (!(a >= 0.5)) return "—"; const p = Math.round((b - a) / a * 100); return (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p) + "%"; };
+const fmt = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+
+// ---------- drawing ----------
+function setup(cv) { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } return d; }
+function tf(cv, d) { const ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  const s = view.s * d; ctx.setTransform(s, 0, 0, -s, cv.width / 2 - view.x * s, cv.height / 2 + view.y * s); return ctx; }
+function strokePts(ctx, pts) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke(); }
+function offsetPts(pts, o) { // shift polyline sideways (left of travel = +)
+  return pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)]; const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; return [p[0] - dy / L * o, p[1] + dx / L * o]; }); }
+
+function drawNet(ctx, s) {
+  const net = s.net, W = C.W;
+  ctx.lineCap = "butt"; ctx.lineJoin = "round";
+  // junction
+  const J = net.J, c = 3;
+  ctx.fillStyle = "#5f5f5f"; ctx.beginPath();
+  ctx.moveTo(-J + c, -J); ctx.lineTo(J - c, -J); ctx.lineTo(J, -J + c); ctx.lineTo(J, J - c); ctx.lineTo(J - c, J); ctx.lineTo(-J + c, J); ctx.lineTo(-J, J - c); ctx.lineTo(-J, -J + c); ctx.closePath(); ctx.fill();
+  for (const l of net.list) { if (l.kind === "int") continue; ctx.strokeStyle = "#5f5f5f"; ctx.lineWidth = W + 0.05; strokePts(ctx, l.pts); }
+  // lane markings
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 0.15;
+  for (const l of net.list) {
+    if (l.kind === "int") continue;
+    const right = offsetPts(l.pts, -W / 2), left = offsetPts(l.pts, W / 2);
+    const isOuter = l.idx === 0 || l.kind === "slip";
+    ctx.setLineDash(isOuter ? [] : []);
+    if (isOuter) strokePts(ctx, right);
+    const lastIdx = l.kind === "far" ? net.L[l.k] : l.kind === "in" ? net.L[l.k] - 1 : (l.kind === "out" || l.kind === "exit") ? net.lanesOut(l.k) - 1 : 0;
+    if (l.kind === "slip") { strokePts(ctx, left); continue; }
+    if (l.idx === lastIdx) { ctx.setLineDash([]); strokePts(ctx, left); }
+    else { ctx.setLineDash([3, 6]); strokePts(ctx, left); ctx.setLineDash([]); }
+  }
+  ctx.setLineDash([]);
+  // arrows on approach lanes
+  ctx.fillStyle = "#ffffff";
+  for (const l of net.list) {
+    if (l.kind === "in") { const p = C.pointAt(l, l.len - 9); arrow(ctx, p, l.idx >= net.L[l.k] - s.D.LEFT_LANES[l.k] ? ["s", "l"] : ["s"]); }
+    if (l.kind === "far" && l.idx === 0) { const p = C.pointAt(l, l.len - 12); arrow(ctx, p, ["r"]); }
+  }
+}
+function arrow(ctx, p, kinds) {
+  ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(p[2]);
+  ctx.beginPath(); ctx.rect(-3, -0.18, 3.2, 0.36); ctx.fill();
+  for (const k of kinds) {
+    ctx.beginPath();
+    if (k === "s") { ctx.moveTo(1.6, 0); ctx.lineTo(0.2, 0.7); ctx.lineTo(0.2, -0.7); }
+    if (k === "l") { ctx.rect(-0.5, 0, 0.36, 1.2); ctx.fill(); ctx.beginPath(); ctx.moveTo(-0.32, 2.0); ctx.lineTo(-1.0, 1.0); ctx.lineTo(0.36, 1.0); }
+    if (k === "r") { ctx.rect(-0.5, -1.2, 0.36, 1.2); ctx.fill(); ctx.beginPath(); ctx.moveTo(-0.32, -2.0); ctx.lineTo(-1.0, -1.0); ctx.lineTo(0.36, -1.0); }
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+const TLC = { G: "#00d000", g: "#006400", y: "#ffd200", r: "#e00000" };
+function drawTL(ctx, s) {
+  const net = s.net, W = C.W;
+  for (const l of net.list) {
+    if (l.kind !== "in") continue;
+    const p = l.pts[1], d = C.TOWARD[l.k], r = [d[1], -d[0]];
+    const links = l.idx >= net.L[l.k] - s.D.LEFT_LANES[l.k] ? [s.linkState(l.k, "left"), s.linkState(l.k, "through")] : [s.linkState(l.k, "through")];
+    const n = links.length, w = W / n;
+    links.forEach((st, i) => {
+      const o = W / 2 - w * (i + 0.5);
+      const cx = p[0] + r[0] * o * -1 - d[0] * 0.6, cy = p[1] + r[1] * o * -1 - d[1] * 0.6;
+      ctx.fillStyle = TLC[st]; ctx.save(); ctx.translate(cx, cy); ctx.rotate(Math.atan2(d[1], d[0]));
+      ctx.fillRect(-0.6, -w / 2 + 0.05, 1.2, w - 0.1); ctx.restore();
+    });
+  }
+}
+function vehColor(v) {
+  if (colorMode === "dir") return COL[v.k];
+  if (colorMode === "speed") { const t = Math.min(1, v.v / 16.67); return `hsl(${t * 120},85%,45%)`; }
+  if (colorMode === "wait") { const t = Math.min(1, v.wait / 90); return `hsl(${120 - t * 120},85%,45%)`; }
+  return "#ffff00";
+}
+function drawCar(ctx, x, y, a, color, hi) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  const L = 5, Wd = 1.8;
+  ctx.fillStyle = color; ctx.strokeStyle = hi ? "#00c8ff" : "#333"; ctx.lineWidth = hi ? 0.5 : 0.08;
+  ctx.beginPath(); const r = 0.5; ctx.moveTo(-L + r, -Wd / 2); ctx.lineTo(-r, -Wd / 2); ctx.quadraticCurveTo(0, -Wd / 2, 0, -Wd / 2 + r); ctx.lineTo(0, Wd / 2 - r); ctx.quadraticCurveTo(0, Wd / 2, -r, Wd / 2); ctx.lineTo(-L + r, Wd / 2); ctx.quadraticCurveTo(-L, Wd / 2, -L, Wd / 2 - r); ctx.lineTo(-L, -Wd / 2 + r); ctx.quadraticCurveTo(-L, -Wd / 2, -L + r, -Wd / 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "rgba(30,40,55,.85)";
+  ctx.beginPath(); ctx.moveTo(-1.1, -0.72); ctx.lineTo(-1.75, -0.62); ctx.lineTo(-1.75, 0.62); ctx.lineTo(-1.1, 0.72); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-4.3, -0.62); ctx.lineTo(-3.85, -0.58); ctx.lineTo(-3.85, 0.58); ctx.lineTo(-4.3, 0.62); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.fillRect(-3.8, -0.55, 2.0, 1.1);
+  ctx.restore();
+}
+function draw(alpha) {
+  for (let i = 0; i < 2; i++) {
+    const cv = canv[i], d = setup(cv), ctx = tf(cv, d), s = sims[i];
+    drawNet(ctx, s); drawTL(ctx, s);
+    for (const v of s.veh) {
+      let x = v.x, y = v.y, a = v.a;
+      if (alpha < 1 && v.px !== undefined) { x = v.px + (v.x - v.px) * alpha; y = v.py + (v.y - v.py) * alpha; let da = v.a - v.pa; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; a = v.pa + da * alpha; }
+      drawCar(ctx, x, y, a, vehColor(v), sel && sel.i === i && sel.id === v.id);
+    }
+    labels(ctx, cv, d, s);
+  }
+}
+function labels(ctx, cv, d, s) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = `600 ${12 * d}px Segoe UI, Arial`; ctx.textBaseline = "middle";
+  const m = 14 * d, sc = view.s * d;
+  for (const k of C.AP) {
+    const t = C.TOWARD[k], sx = cv.width / 2 + (-t[0] * 300 - view.x) * sc, sy = cv.height / 2 - (-t[1] * 300 - view.y) * sc;
+    const txt = `${STREET[k]} ${k} · ${s.D.VOLUMES[k]} авт/ч`, w = ctx.measureText(txt).width;
+    let x = Math.min(cv.width - m - w / 2, Math.max(m + w / 2, sx)), y = Math.min(cv.height - m, Math.max(m, sy));
+    if (k === "N" || k === "S") x = Math.min(cv.width - m - w / 2, x + w / 2 + (s.net.J + 3) * sc); else y = Math.max(m, y - (s.net.J + 8) * sc);
+    ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillRect(x - w / 2 - 5 * d, y - 9 * d, w + 10 * d, 18 * d);
+    ctx.fillStyle = "#333"; ctx.textAlign = "center"; ctx.fillText(txt, x, y);
+  }
+}
+function drawStats() {
+  $("time").textContent = sims[0].t.toFixed(2);
+  for (let i = 0; i < 2; i++) {
+    const s = sims[i], m = s.metrics(), dur = s.D.STAGES[s.stage][1];
+    const ph = C.AP.map((k) => { const st = s.linkState(k, "through"); return `<span class="chip"><i style="background:${TLC[st]}"></i>${k}</span>`; }).join("");
+    $("ph" + i).innerHTML = `<span class="lbl">Фаза:</span> <b>${s.yellow > 0 ? "жёлтый → " + stageName(s, s.nextStage()) : stageName(s, s.stage)}</b> ${ph} <span class="lbl" style="margin-left:auto">τ = ${s.tau} с${i === 0 && !s.yellow ? " / " + dur : ""}</span>`;
+    $("st" + i).innerHTML = `<div><b>${sum(s.q)}</b><span>стоят сейчас</span></div><div><b>${m.mean.toFixed(1)}</b><span>средняя очередь</span></div><div><b>${m.max}</b><span>максимум</span></div><div><b>${m.arrived}</b><span>проехали</span></div><div><b>${s.veh.length}</b><span>в сети</span></div>`;
+    $("sub" + i).textContent = i === 0 ? `план ${s.D.STAGES.length} фаз` : `решений: ${s.decisions}`;
+  }
+  if (sel) showInfo();
+}
+function drawPlot() {
+  const cv = $("plot"), d = setup(cv), ctx = cv.getContext("2d"); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const W = cv.width, H = cv.height, pl = 36 * d, pb = 20 * d, pt = 8 * d, pr = 10 * d;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  const a = sims[0].totals, b = sims[1].totals, mx = Math.max(10, ...a, ...b) * 1.1;
+  ctx.strokeStyle = "#e3e3e3"; ctx.fillStyle = "#666"; ctx.font = `${10 * d}px Segoe UI, Arial`; ctx.lineWidth = d;
+  for (let i = 0; i <= 4; i++) { const y = pt + (H - pt - pb) * (1 - i / 4); ctx.beginPath(); ctx.moveTo(pl, y); ctx.lineTo(W - pr, y); ctx.stroke(); ctx.textAlign = "right"; ctx.fillText(Math.round(mx * i / 4), pl - 4 * d, y + 3 * d); }
+  ctx.textAlign = "center"; for (let m = 0; m <= 60; m += 10) ctx.fillText(m + " мин", pl + (W - pl - pr) * m / 60, H - 5 * d);
+  const line = (arr, col) => { ctx.strokeStyle = col; ctx.lineWidth = 1.6 * d; ctx.beginPath(); arr.forEach((v, t) => { const x = pl + (W - pl - pr) * (t + 1) / 3600, y = pt + (H - pt - pb) * (1 - v / mx); t ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); };
+  line(a, "#8a8f98"); line(b, "#1f5fbf");
+}
+function renderEval() {
+  const e = QDATA[dataKey].eval, f = e.fixed, r = e.rl, n1 = (x) => x.toFixed(1).replace(".", ","), n0 = (x) => Math.round(x).toLocaleString("ru");
+  const row = (name, a, b, sa, sb, fm) => `<tr><td>${name}</td><td>${fm(a)}${sa !== undefined ? " ± " + fm(sa) : ""}</td><td>${fm(b)}${sb !== undefined ? " ± " + fm(sb) : ""}</td><td>${pct(a, b)}</td></tr>`;
+  $("ev").innerHTML = `<tr><th></th><th>fixed</th><th>rl</th><th>Δ</th></tr>` +
+    row("Средняя очередь, машин", f.mean, r.mean, f.mean_sd, r.mean_sd, n1) +
+    row("Максимальная очередь", f.max, r.max, undefined, undefined, n1) +
+    row("Средняя задержка, с/машину", f.delay, r.delay, f.delay_sd, r.delay_sd, n1) +
+    row("Проехали за час", f.arrived, r.arrived, undefined, undefined, n0) +
+    row("Не смогли въехать (очередь за 400 м)", f.backlog, r.backlog, undefined, undefined, n0).replace(/<td>[^<]*<\/td><\/tr>$/, "<td>—</td></tr>");
+  $("evsub").textContent = dataKey === "video" ? "данные видео" : "данные отчёта";
+  $("evnote").textContent = "Посчитано этой же браузерной моделью (не SUMO). Q-таблица обучена заранее: " + QDATA[dataKey].episodes + " эпизодов, ε 1 → 0,02, сиды обучения 1–3; проверка на других сидах.";
+}
+
+// ---------- vehicle info ----------
+function showInfo() {
+  const s = sims[sel.i], v = s.veh.find((u) => u.id === sel.id);
+  const mv = { left: "налево", through: "прямо", right: "направо" };
+  if (!v) { $("it").innerHTML = `<tr><td>${sel.id}</td><td>прибыла</td></tr>`; return; }
+  $("it").innerHTML = [["id", v.id], ["вид", sel.i ? "rl" : "fixed"], ["откуда", NAME[v.k]], ["манёвр", mv[v.m]], ["полоса", v.lane.id], ["позиция, м", v.pos.toFixed(1)], ["скорость, м/с", v.v.toFixed(2)], ["скорость, км/ч", (v.v * 3.6).toFixed(0)], ["стоит подряд, с", v.wait], ["в сети, с", s.t - v.depart]].map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+}
+
+// ---------- input ----------
+let drag = null;
+canv.forEach((cv, i) => {
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); const r = cv.getBoundingClientRect(); const mx = (e.clientX - r.left - r.width / 2) / view.s + view.x, my = -(e.clientY - r.top - r.height / 2) / view.s + view.y;
+    const f = Math.exp(-e.deltaY * 0.0015); view.s = Math.min(40, Math.max(0.4, view.s * f)); view.x = mx - (e.clientX - r.left - r.width / 2) / view.s; view.y = my + (e.clientY - r.top - r.height / 2) / view.s; draw(1); }, { passive: false });
+  cv.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; cv.setPointerCapture(e.pointerId); cv.style.cursor = "grabbing"; });
+  cv.addEventListener("pointermove", (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; view.x = drag.vx - dx / view.s; view.y = drag.vy + dy / view.s; draw(1); });
+  cv.addEventListener("pointerup", (e) => { cv.style.cursor = "grab"; if (drag && !drag.moved) { const r = cv.getBoundingClientRect(); const wx = (e.clientX - r.left - r.width / 2) / view.s + view.x, wy = -(e.clientY - r.top - r.height / 2) / view.s + view.y;
+      let best = null, bd = 16; for (const v of sims[i].veh) { const cx = v.x - Math.cos(v.a) * 2.5, cy = v.y - Math.sin(v.a) * 2.5, dd = (cx - wx) ** 2 + (cy - wy) ** 2; if (dd < bd) { bd = dd; best = v; } }
+      if (best) { sel = { i, id: best.id }; $("info").style.display = "block"; showInfo(); draw(1); } }
+    drag = null; });
+});
+$("ix").onclick = () => { sel = null; $("info").style.display = "none"; draw(1); };
+function fit(z) { const cv = canv[0], r = cv.getBoundingClientRect(); const half = z ? 410 : 125; view = { x: 0, y: 0, s: Math.min(r.width, r.height) / (2 * half) }; draw(1); }
+$("fit").onclick = () => fit(false); $("zout").onclick = () => fit(true);
+$("run").onclick = () => { if (sims[0].done()) reset(); running = true; $("run").classList.add("on"); lastT = performance.now(); acc = 0; };
+$("stop").onclick = () => { running = false; $("run").classList.remove("on"); draw(1); };
+$("stepb").onclick = () => { running = false; $("run").classList.remove("on"); if (!sims[0].done()) stepAll(); draw(1); drawStats(); drawPlot(); };
+$("reload").onclick = () => { running = false; $("run").classList.remove("on"); reset(); };
+$("delay").oninput = (e) => { delay = +e.target.value; $("dv").textContent = delay; };
+
+$("color").onchange = (e) => { colorMode = e.target.value; draw(1); };
+addEventListener("resize", () => { draw(1); drawPlot(); });
+
+let plotTick = 0;
+function frame(now) {
+  if (running && !sims[0].done()) {
+    const dt = Math.min(250, now - lastT); lastT = now;
+    if (delay === 0) { for (let k = 0; k < 15 && !sims[0].done(); k++) stepAll(); acc = 0; draw(1); }
+    else { acc += dt; let n = 0; while (acc >= delay && n < 20 && !sims[0].done()) { acc -= delay; stepAll(); n++; } draw(Math.min(1, acc / delay)); }
+    drawStats(); if (++plotTick % 6 === 0) drawPlot();
+  } else lastT = now;
+  requestAnimationFrame(frame);
+}
+reset(); requestAnimationFrame(() => { fit(false); requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
