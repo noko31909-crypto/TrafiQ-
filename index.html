@@ -35,7 +35,7 @@ nav a{color:#cfdcf5;text-decoration:none;font-size:15px;padding:8px 2px}
 nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
 @media(max-width:700px){nav .links{display:flex;gap:4px 14px;overflow-x:auto;width:100%}nav a{flex:none}}
 </style>
-<nav><div class="wrap"><b>TrafiQ</b><div class="links"><a href="#idea">Идея</a><a href="#method">Метод</a><a href="#drone">Съёмка</a><a href="#results">Результаты</a><a href="#sim">Симуляция</a><a href="#outcome">Выводы</a></div></div></nav>
+<nav><div class="wrap"><b>TrafiQ</b><div class="links"><a href="#sim">Симуляция</a><a href="#idea">Идея</a><a href="#method">Метод</a><a href="#drone">Съёмка</a><a href="#results">Результаты</a><a href="#outcome">Выводы</a></div></div></nav>
 
 <style>
 .hero{background:var(--navy);color:#fff}
@@ -64,6 +64,17 @@ nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
   </div>
   <figure><img src="drone_mark.jpg" alt="Перекрёсток сверху: синие стрелки - въезды N, S, E, W с потоками, жёлтый пунктир - стоп-линии" width="2400" height="979"><figcaption>Перекрёсток с дрона. Стрелки - въезды с измеренным потоком, жёлтый пунктир - стоп-линии, где считали машины.</figcaption></figure>
 </div></header>
+
+<style>
+.simbox{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#e9e9e9}
+.simbox iframe{display:block;width:100%;height:1480px;border:0}
+@media(max-width:900px){.simbox iframe{height:2350px}}
+</style>
+<section id="sim" class="band"><div class="wrap">
+  <h2 class="sec-h">Живая симуляция: два перекрёстка рядом</h2>
+  <p class="lead">Слева светофор по фиксированному циклу, справа RL-агент. Поток машин одинаковый. Нажмите «Пуск», двигайте «Delay», крутите колесо мыши для масштаба, кликните по машине, чтобы увидеть её параметры.</p>
+  <div class="simbox"><iframe src="sim.html" title="Симуляция: фиксированный цикл против RL"></iframe></div>
+</div></section>
 
 <style>
 .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.5vw,32px)}
@@ -219,16 +230,6 @@ td:first-child,th:first-child{text-align:left;white-space:normal}
   </div>
 </div></section>
 
-<style>
-.simbox{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#e9e9e9}
-.simbox iframe{display:block;width:100%;height:1480px;border:0}
-@media(max-width:900px){.simbox iframe{height:2350px}}
-</style>
-<section id="sim" class="band"><div class="wrap">
-  <h2 class="sec-h">Живая симуляция: два перекрёстка рядом</h2>
-  <p class="lead">Слева светофор по фиксированному циклу, справа RL-агент. Поток машин одинаковый. Нажмите «Пуск», двигайте «Delay», крутите колесо мыши для масштаба, кликните по машине, чтобы увидеть её параметры.</p>
-  <div class="simbox"><iframe src="sim.html" title="Симуляция: фиксированный цикл против RL" loading="lazy"></iframe></div>
-</div></section>
 
 <style>
 .out{background:var(--navy);color:#fff}
