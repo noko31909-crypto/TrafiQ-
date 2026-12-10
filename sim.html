@@ -27,7 +27,7 @@ input[type=range]{width:120px;accent-color:var(--acc)}
 .wt{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--bar);border-bottom:1px solid var(--line);font-weight:600}
 .wt .dot{width:10px;height:10px;border-radius:50%}
 .wt .sub{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
-canvas.view{display:block;width:100%;height:min(62vh,600px);background:var(--canvas);cursor:grab;touch-action:none}
+canvas.view{display:block;width:100%;height:clamp(260px,72vw,600px);background:var(--canvas);cursor:grab;touch-action:pan-y}
 .st{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;padding:6px 8px;border-top:1px solid var(--line)}
 .st div{min-width:0}.st b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
 .st span{color:var(--mute);font-size:11px}
@@ -45,6 +45,7 @@ td:first-child,th:first-child{text-align:left}
 .info{position:fixed;right:16px;bottom:16px;background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:0 4px 18px #0003;min-width:230px;display:none;z-index:5}
 .info table td{font-size:12px;padding:3px 8px}
 .x{margin-left:auto;cursor:pointer;border:0;background:none;color:var(--ink);font-size:16px}
+@media (max-width:600px){.app{padding:6px 8px 16px}.title small{display:none}.tb{gap:4px;padding:6px}.tb button,.tb select{padding:4px 7px;min-height:36px}.sep{display:none}input[type=range]{width:90px}.st b{font-size:17px}.st span{font-size:10px}.phase{font-size:12px}.info{left:8px;right:8px;bottom:8px}canvas#plot{height:170px}.log{height:150px}td,th{padding:4px 5px;font-size:12px}}
 </style>
 </head>
 <body>
@@ -62,7 +63,7 @@ td:first-child,th:first-child{text-align:left}
     <span class="sep"></span>
     <span class="lbl">Потоки: оценка, 2 120 авт/ч</span>
     <select id="color"><option value="std">Цвет: стандарт SUMO</option><option value="dir">Цвет: по направлению</option><option value="speed">Цвет: по скорости</option><option value="wait">Цвет: по ожиданию</option></select>
-    <button id="fit" title="Вписать карту">⌂ Вписать</button>
+    <button id="zin" title="Приблизить" aria-label="Приблизить">+</button><button id="zo" title="Отдалить" aria-label="Отдалить">−</button><button id="fit" title="Вписать карту">⌂ Вписать</button>
     <button id="zout" title="Показать подъезды целиком">⤢ Вся сеть</button>
   </div>
 
@@ -660,7 +661,7 @@ canv.forEach((cv, i) => {
 });
 $("ix").onclick = () => { sel = null; $("info").style.display = "none"; draw(1); };
 function fit(z) { const cv = canv[0], r = cv.getBoundingClientRect(); const half = z ? 410 : 125; view = { x: 0, y: 0, s: Math.min(r.width, r.height) / (2 * half) }; draw(1); }
-$("fit").onclick = () => fit(false); $("zout").onclick = () => fit(true);
+$("fit").onclick = () => fit(false); $("zin").onclick = () => { view.s = Math.min(40, view.s * 1.4); draw(1); }; $("zo").onclick = () => { view.s = Math.max(0.4, view.s / 1.4); draw(1); }; $("zout").onclick = () => fit(true);
 $("run").onclick = () => { if (sims[0].done()) reset(); running = true; $("run").classList.add("on"); lastT = performance.now(); acc = 0; };
 $("stop").onclick = () => { running = false; $("run").classList.remove("on"); draw(1); };
 $("stepb").onclick = () => { running = false; $("run").classList.remove("on"); if (!sims[0].done()) stepAll(); draw(1); drawStats(); drawPlot(); };

@@ -33,7 +33,7 @@ nav .wrap{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;padding:12
 nav b{font-size:20px;margin-right:auto}
 nav a{color:#cfdcf5;text-decoration:none;font-size:15px;padding:8px 2px}
 nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
-@media(max-width:700px){nav .links{display:flex;gap:4px 14px;overflow-x:auto;width:100%}nav a{flex:none}}
+@media(max-width:700px){nav .wrap{flex-wrap:nowrap;padding:6px 12px;gap:12px}nav b{font-size:17px;margin-right:0;flex:none}nav .links{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;flex:1}nav .links::-webkit-scrollbar{display:none}nav a{flex:none;font-size:14px;padding:10px 0}html{scroll-padding-top:52px}}
 </style>
 <nav><div class="wrap"><b>TrafiQ</b><div class="links"><a href="#sim">Симуляция</a><a href="#idea">Идея</a><a href="#method">Метод</a><a href="#drone">Съёмка</a><a href="#results">Результаты</a><a href="#outcome">Выводы</a></div></div></nav>
 
@@ -49,7 +49,8 @@ nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
 .kpi.hot{background:#1f5fbf}
 .hero figure{margin:0}.hero figure img{border-radius:14px;width:100%}
 .hero figcaption{font-size:14px;color:#cfdcf5;margin-top:8px}
-@media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.hero figure{order:2}.kpis{order:3}}
+@media(max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr)}.hero .wrap>div{display:contents}.hero h1{order:1}.hero .sub{order:2;margin-bottom:4px}.hero figure{order:3}.kpis{order:4}}
+@media(max-width:600px){.kpi{padding:10px 12px}.kpi span{font-size:13px}.hero figcaption{font-size:13px}}
 </style>
 <header class="hero band"><div class="wrap">
   <div>
@@ -68,11 +69,12 @@ nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
 <style>
 .simbox{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#e9e9e9}
 .simbox iframe{display:block;width:100%;height:1480px;border:0}
-@media(max-width:900px){.simbox iframe{height:2350px}}
+@media(max-width:900px){.simbox iframe{height:2000px}}
+@media(max-width:600px){.simbox{margin-inline:-8px;border-radius:10px}}
 </style>
 <section id="sim" class="band"><div class="wrap">
   <h2 class="sec-h">Живая симуляция: два перекрёстка рядом</h2>
-  <p class="lead">Слева светофор по фиксированному циклу, справа RL-агент. Поток машин одинаковый. Нажмите «Пуск», двигайте «Delay», крутите колесо мыши для масштаба, кликните по машине, чтобы увидеть её параметры.</p>
+  <p class="lead">Слева светофор по фиксированному циклу, справа RL-агент. Поток машин одинаковый. Нажмите «Пуск», двигайте «Delay», меняйте масштаб кнопками + и − (или колесом мыши), нажмите на машину, чтобы увидеть её параметры.</p>
   <div class="simbox"><iframe src="sim.html" title="Симуляция: фиксированный цикл против RL"></iframe></div>
 </div></section>
 
@@ -265,5 +267,16 @@ footer{padding:18px max(5vw,16px);font-size:14px;color:var(--mute);text-align:ce
   </div>
 </div></section>
 <footer>TrafiQ - научный проект. Секция «Информационные системы и технологии».</footer>
+<script>
+{
+  const f = document.querySelector('.simbox iframe');
+  const fit = () => { try { const d = f.contentDocument; if (!d || !d.body) return; const h = Math.ceil(d.body.getBoundingClientRect().height) + 4; if (h > 200) f.style.height = h + 'px'; } catch (e) {} };
+  let ro = null;
+  const hook = () => { fit(); try { if (!ro) { ro = new ResizeObserver(fit); ro.observe(f.contentDocument.body); } } catch (e) {} };
+  f.addEventListener('load', hook);
+  try { if (f.contentDocument && f.contentDocument.readyState === 'complete') hook(); } catch (e) {}
+  addEventListener('resize', () => setTimeout(fit, 200));
+}
+</script>
 </body>
 </html>
